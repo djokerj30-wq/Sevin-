@@ -28,17 +28,19 @@ jobs:
         run: |
           mkdir -p ~/.gradle
           cat << 'EOF' > ~/.gradle/init.gradle
-          allprojects {
-              repositories {
-                  all { ArtifactRepository repo ->
-                      if (repo instanceof MavenArtifactRepository) {
-                          def url = repo.url.toString()
-                          if (url.contains('maven.apache.org') || url.contains('repo1.maven.org')) {
-                              remove repo
-                          }
-                      }
+          settingsEvaluated { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      maven { url 'https://googleapis.com' }
+                      google()
+                      gradlePluginPortal()
                   }
-                  maven { url 'https://googleapis.com' }
+              }
+              settings.dependencyResolutionManagement {
+                  repositories {
+                      maven { url 'https://googleapis.com' }
+                      google()
+                  }
               }
           }
           EOF
@@ -48,6 +50,9 @@ jobs:
         with:
           flutter-version: '3.27.1'
           channel: 'stable'
+
+      - name: Accept Android Licenses
+        run: yes | flutter doctor --android-licenses || true
 
       - name: Install dependencies
         run: |

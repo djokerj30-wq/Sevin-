@@ -16,13 +16,19 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
       - name: Install Flet
-        run: pip install flet>=0.25.0
+        run: pip install flet==0.25.2
 
       - name: Build APK
         run: flet build apk --project "SevinchAI" --description "Ovozli yordamchi"
@@ -32,3 +38,4 @@ jobs:
         with:
           name: sevinch-apk
           path: build/apk/*.apk
+          

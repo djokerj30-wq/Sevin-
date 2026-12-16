@@ -24,6 +24,26 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Configure Gradle Mirror
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' > ~/.gradle/init.gradle
+          allprojects {
+              repositories {
+                  all { ArtifactRepository repo ->
+                      if (repo instanceof MavenArtifactRepository) {
+                          def url = repo.url.toString()
+                          if (url.startsWith('https://apache.org') || url.startsWith('https://maven.org')) {
+                              project.logger.lifecycle "Repository ${repo.url} replaced by mirror."
+                              remove repo
+                          }
+                      }
+                  }
+                  maven { url 'https://googleapis.com' }
+              }
+          }
+          EOF
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:

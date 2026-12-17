@@ -1,3 +1,9 @@
 flet>=0.25.0
+flet-audio
 google-genai
+edge-tts
 gTTS
+pillow
+python-docx
+fpdf
+openpyxl

@@ -64,6 +64,8 @@ def main(page: ft.Page):
             audio_player.update()
         except Exception:
             pass
+    from voice import setup_voice
+    speak = setup_voice(page)
 
     # --- 2. QULFLANGAN EKRAN (PIN-KOD VA FAVQULODDA QULF) ---
     pin_input = ft.TextField(

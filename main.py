@@ -4,8 +4,61 @@ import base64
 import flet as ft
 from google import genai
 from gtts import gTTS
+from pdf2docx import Converter
+from docx import Document
+from fpdf import FPDF
 
 DEFAULT_PIN = "1234"
+
+
+def get_output_dir():
+    """Tayyor fayllar saqlanadigan eng qulay papkani topadi (Android Download yoki Temp)"""
+    android_dl = "/storage/emulated/0/Download"
+    if os.path.exists(android_dl) and os.access(android_dl, os.W_OK):
+        return android_dl
+    return os.environ.get("FLET_APP_STORAGE_TEMP", ".")
+
+
+def pdf_to_word(pdf_path):
+    base_name = os.path.splitext(os.path.basename(pdf_path))[0]
+    out_path = os.path.join(get_output_dir(), f"{base_name}_tayyor.docx")
+    cv = Converter(pdf_path)
+    cv.convert(out_path)
+    cv.close()
+    return out_path
+
+
+def word_to_pdf(docx_path):
+    base_name = os.path.splitext(os.path.basename(docx_path))[0]
+    out_path = os.path.join(get_output_dir(), f"{base_name}_tayyor.pdf")
+    doc = Document(docx_path)
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Arial", size=12)
+    for para in doc.paragraphs:
+        clean_line = para.text.encode("latin-1", "replace").decode("latin-1")
+        pdf.multi_cell(0, 9, txt=clean_line)
+    pdf.output(out_path)
+    return out_path
+
+
+def rasm_to_word(img_path, api_key):
+    base_name = os.path.splitext(os.path.basename(img_path))[0]
+    out_path = os.path.join(get_output_dir(), f"{base_name}_rasmdan.docx")
+    client = genai.Client(api_key=api_key)
+    uploaded = client.files.upload(file=img_path)
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=[
+            uploaded,
+            "Ushbu rasmdagi barcha matnlarni xatosiz, o'z holicha (kirill bo'lsa kirill, lotin bo'lsa lotin) matn ko'rinishida yozib ber. Ortiqcha izoh qo'shma.",
+        ],
+    )
+    doc = Document()
+    for line in response.text.split("\n"):
+        doc.add_paragraph(line)
+    doc.save(out_path)
+    return out_path
 
 
 def main(page: ft.Page):
@@ -33,12 +86,15 @@ def main(page: ft.Page):
         "history": get_store("chat_history", []),
         "locked": True,
         "voice_on": True,
+        "attached_file": None,
+        "file_action": "ai_attach",
     }
 
     temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
     audio_holder = {"player": None}
 
     status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")
+    file_badge = ft.Text("", size=12, color="#69f0ae")
     chat_box = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=8)
     user_input = ft.TextField(
         hint_text="Savol yoki buyruq...",
@@ -80,6 +136,83 @@ def main(page: ft.Page):
         except Exception as e:
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()
+
+    # --- "+" MENYU VA FAYLLAR BILAN ISHLASH ---
+    def on_file_picked(e: ft.FilePickerResultEvent):
+        if not e.files:
+            return
+        file_path = e.files[0].path
+        file_name = e.files[0].name
+        action = state["file_action"]
+
+        try:
+            if action == "pdf2word":
+                status_text.value = "PDF Wordga aylantirilmoqda..."
+                page.update()
+                out = pdf_to_word(file_path)
+                file_badge.value = f"✅ Saqlandi: {out}"
+                status_text.value = "PDF muvaffaqiyatli Word bo'ldi!"
+                speak("Fayl Word formatiga o'tkazildi.")
+
+            elif action == "word2pdf":
+                status_text.value = "Word PDFga aylantirilmoqda..."
+                page.update()
+                out = word_to_pdf(file_path)
+                file_badge.value = f"✅ Saqlandi: {out}"
+                status_text.value = "Word muvaffaqiyatli PDF bo'ldi!"
+                speak("Hujjat PDF formatiga o'tkazildi.")
+
+            elif action == "rasm2word":
+                if not state["api_key"]:
+                    status_text.value = "Avval Sozlamalardan Gemini API kalitini kiriting!"
+                    page.update()
+                    return
+                status_text.value = "Rasmdagi matn o'qilmoqda..."
+                page.update()
+                out = rasm_to_word(file_path, state["api_key"])
+                file_badge.value = f"✅ Saqlandi: {out}"
+                status_text.value = "Rasmdan Word tayyorlandi!"
+                speak("Rasmdagi matn o'qilib, Word faylga saqlandi.")
+
+            else:
+                state["attached_file"] = file_path
+                file_badge.value = f"📎 Biriktirildi: {file_name}"
+                status_text.value = "Fayl tayyor. Endi savol yozing!"
+        except Exception as err:
+            status_text.value = f"Fayl xatosi: {err}"
+        page.update()
+
+    file_picker = ft.FilePicker(on_result=on_file_picked)
+    page.overlay.append(file_picker)
+
+    def start_file_pick(action_type, extensions):
+        state["file_action"] = action_type
+        file_picker.pick_files(allow_multiple=False, allowed_extensions=extensions)
+
+    plus_menu = ft.PopupMenuButton(
+        icon=ft.Icons.ADD_CIRCLE_OUTLINE,
+        icon_color="#00e5ff",
+        icon_size=28,
+        tooltip="Fayl yuklash va aylantirish",
+        items=[
+            ft.PopupMenuItem(
+                text="📎 AI ga fayl/rasm yuborish",
+                on_click=lambda _: start_file_pick("ai_attach", ["jpg", "jpeg", "png", "pdf", "txt"]),
+            ),
+            ft.PopupMenuItem(
+                text="📄 PDF -> Word qilish",
+                on_click=lambda _: start_file_pick("pdf2word", ["pdf"]),
+            ),
+            ft.PopupMenuItem(
+                text="📑 Word -> PDF qilish",
+                on_click=lambda _: start_file_pick("word2pdf", ["docx"]),
+            ),
+            ft.PopupMenuItem(
+                text="🖼️ Rasm -> Word qilish",
+                on_click=lambda _: start_file_pick("rasm2word", ["jpg", "jpeg", "png"]),
+            ),
+        ],
+    )
 
     pin_input = ft.TextField(
         label="PIN-kod (1234)",
@@ -139,120 +272,17 @@ def main(page: ft.Page):
         state["history"] = []
         set_store("chat_history", [])
         chat_box.controls.clear()
+        file_badge.value = ""
         status_text.value = "Xotira o'chirildi!"
         page.update()
 
     def send_message(e):
         prompt = user_input.value.strip()
-        if not prompt:
+        if not prompt and not state["attached_file"]:
             return
         if "qulfla" in prompt.lower():
             user_input.value = ""
             lock_app()
             return
         if not state["api_key"]:
-            status_text.value = "Tepadagi Sozlamalar orqali Gemini API kalitini kiriting!"
-            page.update()
-            return
-
-        user_input.value = ""
-        state["history"].append({"role": "user", "text": prompt})
-        render_history()
-        status_text.value = "Sevinch o'ylamoqda..."
-        page.update()
-
-        memory_context = "\n".join([f"{m['role']}: {m['text']}" for m in state["history"][-6:]])
-        full_prompt = (
-            "Sening isming Sevinch. Sen o'zbek tilida gapiradigan ovozli sun'iy intellektsan. "
-            "Sening javoblaring avtomatik ovozga aylantirib o'qiladi, hech qachon 'ovozim yo'q' yoki 'matnli versiyaman' dema. "
-            "Qisqa va aniq javob ber.\n"
-            f"Suhbat:\n{memory_context}\nBuyruq: {prompt}"
-        )
-
-        try:
-            client = genai.Client(api_key=state["api_key"])
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=full_prompt,
-            )
-            javob = response.text
-            state["history"].append({"role": "ai", "text": javob})
-            set_store("chat_history", state["history"][-50:])
-            render_history()
-            status_text.value = "Tayyor!"
-            speak(javob)
-        except Exception as err:
-            chat_box.controls.append(ft.Text(f"Xatolik: {err}", color="red"))
-            status_text.value = "Internet yoki API kalitda xatolik!"
-        page.update()
-
-    def open_settings(e):
-        api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True)
-        pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER)
-
-        def save_settings(ev):
-            state["api_key"] = api_field.value.strip()
-            set_store("gemini_api_key", state["api_key"])
-            if pin_field.value.strip():
-                state["pin"] = pin_field.value.strip()
-                set_store("app_pin", state["pin"])
-            dlg.open = False
-            status_text.value = "Sozlamalar saqlandi!"
-            page.update()
-
-        dlg = ft.AlertDialog(
-            title=ft.Text("Sozlamalar"),
-            content=ft.Column([api_field, pin_field], tight=True),
-            actions=[
-                ft.TextButton("Bekor qilish", on_click=lambda _: setattr(dlg, "open", False) or page.update()),
-                ft.ElevatedButton("Saqlash", on_click=save_settings, bgcolor="#00e5ff", color="black"),
-            ],
-        )
-        page.overlay.append(dlg)
-        dlg.open = True
-        page.update()
-
-    def toggle_voice(e):
-        state["voice_on"] = not state["voice_on"]
-        voice_btn.icon = ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF
-        voice_btn.icon_color = "#00e5ff" if state["voice_on"] else "red"
-        page.update()
-
-    voice_btn = ft.IconButton(ft.Icons.VOLUME_UP, icon_color="#00e5ff", on_click=toggle_voice)
-
-    def show_main_ui():
-        page.controls.clear()
-        page.vertical_alignment = ft.MainAxisAlignment.START
-        page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
-        header = ft.Row(
-            [
-                ft.Text("SEVINCH AI", size=18, weight=ft.FontWeight.BOLD, color="#00e5ff"),
-                ft.Row(
-                    [
-                        voice_btn,
-                        ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color="orange", on_click=clear_memory),
-                        ft.IconButton(ft.Icons.SETTINGS, icon_color="#00e5ff", on_click=open_settings),
-                        ft.IconButton(ft.Icons.LOCK, icon_color="red", on_click=lock_app),
-                    ],
-                    spacing=0,
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-        )
-        input_row = ft.Row([user_input, ft.IconButton(ft.Icons.SEND, icon_color="#00e5ff", on_click=send_message)])
-        render_history()
-        page.add(header, status_text, chat_box, input_row)
-        page.update()
-
-    lock_app()
-
-
-def safe_main(page: ft.Page):
-    try:
-        main(page)
-    except Exception:
-        import traceback
-        page.add(ft.Text(f"XATOLIK:\n{traceback.format_exc()}", color="red", size=12))
-
-
-ft.app(target=safe_main)
+        

@@ -1,27 +1,34 @@
 import os
-import asyncio
-import edge_tts
-import flet_audio as fta
+from gtts import gTTS
 
 def setup_voice(page):
+    audio_player = None
+    try:
+        import flet_audio as fta
+        audio_player = fta.Audio(src="", autoplay=False)
+        page.overlay.append(audio_player)
+    except Exception:
+        try:
+            import flet as ft
+            audio_player = ft.Audio(src="", autoplay=False)
+            page.overlay.append(audio_player)
+        except Exception:
+            pass
+
     temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
     audio_file = os.path.join(temp_dir, "sevinch_ovoz.mp3")
-    
-    audio_player = fta.Audio(src="", autoplay=False)
-    page.overlay.append(audio_player)
 
-    async def _speak_async(text):
+    def speak(text):
+        if not audio_player or not text:
+            return
         try:
-            communicate = edge_tts.Communicate(text[:400], "uz-UZ-MadinaNeural")
-            await communicate.save(audio_file)
+            # gTTS da o'zbek tiliga eng yaqin va aniq o'qiydigan til - turk ('tr')
+            tts = gTTS(text=text[:350], lang="tr")
+            tts.save(audio_file)
             audio_player.src = audio_file
             audio_player.update()
-            await asyncio.sleep(0.1)
             audio_player.play()
         except Exception as e:
             print("Ovoz xatosi:", e)
-
-    def speak(text):
-        page.run_task(_speak_async, text)
 
     return speak

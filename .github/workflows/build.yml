@@ -1,6 +1,5 @@
-- name: Build AP
-run: flet build apk --project "SevinchAI" --include-packages flet_audio
-    
+name: Build Android APK
+
 on:
   push:
     branches: [ main ]
@@ -37,11 +36,10 @@ jobs:
           pip install -r requirements.txt
 
       - name: Build APK
-        run: flet build apk --project "SevinchAI"
+        run: flet build apk --project "SevinchAI" --include-packages flet_audio
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SevinchAI-APK
           path: build/apk/*.apk
-          

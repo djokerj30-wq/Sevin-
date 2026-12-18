@@ -1,5 +1,6 @@
-name: Build Android APK
-
+- name: Build AP
+run: flet build apk --project "SevinchAI" --include-packages flet_audio
+    
 on:
   push:
     branches: [ main ]

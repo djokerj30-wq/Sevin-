@@ -172,7 +172,7 @@ def main(page: ft.Page):
         try:
             client = genai.Client(api_key=state["api_key"])
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=full_prompt,
             )
             javob = response.text

@@ -23,11 +23,10 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: '17'
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.9'
+          flutter-version: '3.27.4'
           channel: 'stable'
 
       - name: Install dependencies
@@ -36,11 +35,5 @@ jobs:
           pip install -r requirements.txt
 
       - name: Build APK
-        run: yes | flet build apk --project "SevinchAI"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SevinchAI-APK
-          path: build/apk/*.apk
-          
+        run: flet build apk --project "SevinchAI"
+        

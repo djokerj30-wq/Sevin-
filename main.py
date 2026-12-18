@@ -29,8 +29,6 @@ def main(page: ft.Page):
         "api_key": get_store("gemini_api_key", ""),
         "pin": get_store("app_pin", DEFAULT_PIN),
         "history": get_store("chat_history", []),
-        "attached_file": None,
-        "attached_name": "",
         "locked": True,
         "voice_on": True,
     }
@@ -46,16 +44,8 @@ def main(page: ft.Page):
     audio_file = os.path.join(temp_dir, "sevinch_ovoz.mp3")
 
     status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")
-    file_badge = ft.Text("", size=12, color="#69f0ae")
     chat_box = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=8)
-    user_input = ft.TextField(
-        hint_text="Savol, g'oya yoki buyruq...",
-        expand=True,
-        border_color="#00e5ff",
-        multiline=True,
-        min_lines=1,
-        max_lines=3,
-    )
+    user_input = ft.TextField(hint_text="Savol yoki buyruq...", expand=True, border_color="#00e5ff")
 
     def speak(text):
         if not audio_player or not state["voice_on"] or not text:
@@ -72,13 +62,13 @@ def main(page: ft.Page):
             page.update()
 
     pin_input = ft.TextField(
-        label="PIN-kod (Boshlang'ich: 1234)",
+        label="PIN-kod (1234)",
         password=True,
         can_reveal_password=True,
         keyboard_type=ft.KeyboardType.NUMBER,
         text_align=ft.TextAlign.CENTER,
         border_color="#00e5ff",
-        width=260,
+        width=250,
     )
     pin_error = ft.Text("", color="red", size=14)
 
@@ -100,25 +90,10 @@ def main(page: ft.Page):
         page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
         page.add(
             ft.Icon(ft.Icons.SECURITY, size=70, color="#00e5ff"),
-            ft.Text(
-                "SEVINCH AI — HIMOYA REJIMI",
-                size=20,
-                weight=ft.FontWeight.BOLD,
-                color="#00e5ff",
-            ),
-            ft.Text(
-                "Tizim qulflangan. Kirish uchun parolni tering:",
-                size=13,
-                color="grey",
-            ),
+            ft.Text("SEVINCH AI — HIMOYA REJIMI", size=20, weight=ft.FontWeight.BOLD, color="#00e5ff"),
             pin_input,
             pin_error,
-            ft.ElevatedButton(
-                "Qulfni ochish",
-                on_click=unlock_app,
-                bgcolor="#00e5ff",
-                color="black",
-            ),
+            ft.ElevatedButton("Qulfni ochish", on_click=unlock_app, bgcolor="#00e5ff", color="black"),
         )
         page.update()
 
@@ -143,32 +118,17 @@ def main(page: ft.Page):
         state["history"] = []
         set_store("chat_history", [])
         chat_box.controls.clear()
-        status_text.value = "Xotira to'liq o'chirildi!"
+        status_text.value = "Xotira o'chirildi!"
         page.update()
-
-    def process_file_result(e: ft.FilePickerResultEvent):
-        if not e.files:
-            return
-        f = e.files[0]
-        state["attached_file"] = f.path
-        state["attached_name"] = f.name
-        file_badge.value = f"Biriktirildi: {f.name}"
-        status_text.value = f"'{f.name}' yuklandi. Buyruq yozing."
-        page.update()
-
-    file_picker = ft.FilePicker(on_result=process_file_result)
-    page.overlay.append(file_picker)
 
     def send_message(e):
         prompt = user_input.value.strip()
         if not prompt:
             return
-
-        if "qulfla" in prompt.lower() or "blokla" in prompt.lower():
+        if "qulfla" in prompt.lower():
             user_input.value = ""
             lock_app()
             return
-
         if not state["api_key"]:
             status_text.value = "Tepadagi Sozlamalar orqali Gemini API kalitini kiriting!"
             page.update()
@@ -177,25 +137,20 @@ def main(page: ft.Page):
         user_input.value = ""
         state["history"].append({"role": "user", "text": prompt})
         render_history()
-        status_text.value = "Sevinch tahlil qilmoqda..."
+        status_text.value = "Sevinch o'ylamoqda..."
         page.update()
 
-        memory_context = "\n".join(
-            [f"{m['role']}: {m['text']}" for m in state["history"][-6:]]
-        )
+        memory_context = "\n".join([f"{m['role']}: {m['text']}" for m in state["history"][-6:]])
         full_prompt = (
             "Sening isming Sevinch. Sen o'zbek tilida gapiradigan ovozli sun'iy intellektsan. "
-            "Sening javoblaring avtomatik ovozga aylantirib o'qiladi, shuning uchun hech qachon 'ovozim yo'q' yoki 'matnli versiyaman' dema. "
-            "Qisqa, aniq va tushunarli javob ber."
-            f"\nOldingi suhbat xotirasi:\n{memory_context}\n"
-            f"\nYangi buyruq: {prompt}"
+            "Sening javoblaring avtomatik ovozga aylantirib o'qiladi, hech qachon 'ovozim yo'q' yoki 'matnli versiyaman' dema. "
+            "Qisqa va aniq javob ber.\n"
+            f"Suhbat:\n{memory_context}\nBuyruq: {prompt}"
         )
 
         try:
             client = genai.Client(api_key=state["api_key"])
-            response = client.models.generate_content(
-                model="gemini-2.5-flash", contents=full_prompt
-            )
+            response = client.models.generate_content(model="gemini-2.5-flash", contents=full_prompt)
             javob = response.text
             state["history"].append({"role": "ai", "text": javob})
             set_store("chat_history", state["history"][-50:])
@@ -208,17 +163,8 @@ def main(page: ft.Page):
         page.update()
 
     def open_settings(e):
-        api_field = ft.TextField(
-            label="Gemini API kaliti",
-            value=state["api_key"],
-            password=True,
-            can_reveal_password=True,
-        )
-        pin_field = ft.TextField(
-            label="Yangi PIN-kod",
-            value=state["pin"],
-            keyboard_type=ft.KeyboardType.NUMBER,
-        )
+        api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True)
+        pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER)
 
         def save_settings(ev):
             state["api_key"] = api_field.value.strip()
@@ -234,16 +180,8 @@ def main(page: ft.Page):
             title=ft.Text("Sozlamalar"),
             content=ft.Column([api_field, pin_field], tight=True),
             actions=[
-                ft.TextButton(
-                    "Bekor qilish",
-                    on_click=lambda _: setattr(dlg, "open", False) or page.update(),
-                ),
-                ft.ElevatedButton(
-                    "Saqlash",
-                    on_click=save_settings,
-                    bgcolor="#00e5ff",
-                    color="black",
-                ),
+                ft.TextButton("Bekor qilish", on_click=lambda _: setattr(dlg, "open", False) or page.update()),
+                ft.ElevatedButton("Saqlash", on_click=save_settings, bgcolor="#00e5ff", color="black"),
             ],
         )
         page.overlay.append(dlg)
@@ -256,47 +194,41 @@ def main(page: ft.Page):
         voice_btn.icon_color = "#00e5ff" if state["voice_on"] else "red"
         page.update()
 
-    voice_btn = ft.IconButton(
-        ft.Icons.VOLUME_UP, icon_color="#00e5ff", on_click=toggle_voice
-    )
+    voice_btn = ft.IconButton(ft.Icons.VOLUME_UP, icon_color="#00e5ff", on_click=toggle_voice)
 
     def show_main_ui():
         page.controls.clear()
         page.vertical_alignment = ft.MainAxisAlignment.START
         page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
-
         header = ft.Row(
             [
-                ft.Text(
-                    "SEVINCH AI", size=18, weight=ft.FontWeight.BOLD, color="#00e5ff"
-                ),
+                ft.Text("SEVINCH AI", size=18, weight=ft.FontWeight.BOLD, color="#00e5ff"),
                 ft.Row(
                     [
                         voice_btn,
-                        ft.IconButton(
-                            ft.Icons.DELETE_OUTLINE,
-                            icon_color="orange",
-                            on_click=clear_memory,
-                        ),
-                        ft.IconButton(
-                            ft.Icons.SETTINGS,
-                            icon_color="#00e5ff",
-                            on_click=open_settings,
-                        ),
-                        ft.IconButton(
-                            ft.Icons.LOCK, icon_color="red", on_click=lock_app
-                        ),
+                        ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color="orange", on_click=clear_memory),
+                        ft.IconButton(ft.Icons.SETTINGS, icon_color="#00e5ff", on_click=open_settings),
+                        ft.IconButton(ft.Icons.LOCK, icon_color="red", on_click=lock_app),
                     ],
                     spacing=0,
                 ),
             ],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         )
+        input_row = ft.Row([user_input, ft.IconButton(ft.Icons.SEND, icon_color="#00e5ff", on_click=send_message)])
+        render_history()
+        page.add(header, status_text, chat_box, input_row)
+        page.update()
 
-        input_row = ft.Row(
-            [
-                ft.IconButton(
-                    ft.Icons.ADD_CIRCLE_OUTLINE,
-                    icon_color="#00e5ff",
-                    on_click=lambda _: file_picker.pick_files(),
-                ),
+    lock_app()
+
+
+def safe_main(page: ft.Page):
+    try:
+        main(page)
+    except Exception:
+        import traceback
+        page.add(ft.Text(f"XATOLIK:\n{traceback.format_exc()}", color="red", size=12))
+
+
+ft.app(target=safe_main)

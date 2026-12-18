@@ -13,7 +13,6 @@ def main(page: ft.Page):
     page.bgcolor = "#070b14"
     page.padding = 12
 
-    # --- 1. XOTIRA VA SOZLAMALAR ---
     def get_store(k, default=None):
         try:
             val = page.client_storage.get(k)
@@ -35,16 +34,15 @@ def main(page: ft.Page):
         "voice_on": True,
     }
 
-    # --- 2. OVOZ TIZIMI (Flet 1.0 va Android APK uchun) ---
     temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
     audio_player = None
     try:
         import flet_audio as fta
-        audio_player = fta.Audio(autoplay=False)
-        page.services.append(audio_player)
+        audio_player = fta.Audio(src="", autoplay=False)
+        page.overlay.append(audio_player)
     except Exception:
         try:
-            audio_player = ft.Audio(autoplay=False)
+            audio_player = ft.Audio(src="", autoplay=False)
             page.overlay.append(audio_player)
         except Exception:
             pass
@@ -63,10 +61,8 @@ def main(page: ft.Page):
             return
         try:
             clean_text = str(text).replace("*", "").replace("#", "")[:350]
-            # Har safar yangi fayl nomi yaratiladi (Android kesh muammosini oldini olish uchun)
             audio_file = os.path.join(temp_dir, f"sevinch_{int(time.time() * 1000)}.mp3")
-            
-            # Eski audio fayllarni tozalash
+
             for f in os.listdir(temp_dir):
                 if f.startswith("sevinch_") and f.endswith(".mp3"):
                     try:
@@ -83,7 +79,6 @@ def main(page: ft.Page):
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()
 
-    # --- 3. QULFLANGAN EKRAN (PIN-KOD) ---
     pin_input = ft.TextField(
         label="PIN-kod (1234)",
         password=True,
@@ -121,7 +116,6 @@ def main(page: ft.Page):
         )
         page.update()
 
-    # --- 4. CHAT VA XOTIRA ---
     def render_history():
         chat_box.controls.clear()
         for item in state["history"][-30:]:
@@ -190,7 +184,6 @@ def main(page: ft.Page):
             status_text.value = "Internet yoki API kalitda xatolik!"
         page.update()
 
-    # --- 5. SOZLAMALAR ---
     def open_settings(e):
         api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True)
         pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER)
@@ -260,5 +253,4 @@ def safe_main(page: ft.Page):
         page.add(ft.Text(f"XATOLIK:\n{traceback.format_exc()}", color="red", size=12))
 
 
-if __name__ == "__main__":
-    ft.run(safe_main)
+ft.app(target=safe_main)

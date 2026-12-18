@@ -35,7 +35,8 @@ def main(page: ft.Page):
 
     audio_player = None
     try:
-        audio_player = ft.Audio(src="", autoplay=False)
+        import flet_audio as fta
+        audio_player = fta.Audio(src="", autoplay=False)
         page.overlay.append(audio_player)
     except Exception:
         pass
@@ -150,7 +151,7 @@ def main(page: ft.Page):
 
         try:
             client = genai.Client(api_key=state["api_key"])
-            response = client.models.generate_content(model="gemini-2.5-flash", contents=full_prompt)
+            response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=full_prompt)
             javob = response.text
             state["history"].append({"role": "ai", "text": javob})
             set_store("chat_history", state["history"][-50:])

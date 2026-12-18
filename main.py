@@ -1,15 +1,10 @@
-import base64
-import io
+import os
 import json
-from PIL import Image, ImageOps
-import docx
-from fpdf import FPDF
+import flet as ft
 from google import genai
 from gtts import gTTS
-import openpyxl
-import flet as ft
 
-# Boshlang'ich kirish paroli (PIN-kod) - xohlasangiz o'zgartiring
+# Boshlang'ich kirish paroli (PIN-kod)
 DEFAULT_PIN = "1234"
 
 
@@ -40,6 +35,7 @@ def main(page: ft.Page):
         "attached_file": None,
         "attached_name": "",
         "locked": True,
+        "voice_on": True,
         "device_ip": get_store("device_ip", "192.168.1.100"),
         "cam_url": get_store("cam_url", ""),
     }
@@ -47,29 +43,33 @@ def main(page: ft.Page):
     # --- OVOZ CHIQARISH (TTS) ---
     audio_player = None
     try:
-        audio_player = ft.Audio(autoplay=True)
+        audio_player = ft.Audio(src="", autoplay=False)
         page.overlay.append(audio_player)
     except Exception:
         pass
 
+    temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
+    audio_file = os.path.join(temp_dir, "sevinch_ovoz.mp3")
+
     def speak(text):
-        if not audio_player:
+        if not audio_player or not state["voice_on"] or not text:
             return
         try:
-            tts = gTTS(text=text[:300], lang="tr")
-            fp = io.BytesIO()
-            tts.write_to_fp(fp)
-            fp.seek(0)
-            audio_player.src_base64 = base64.b64encode(fp.read()).decode()
-            audio_player.update()
-        except Exception:
-            pass
-    from voice import setup_voice
-    speak = setup_voice(page)
+            # Yulduzcha va belgilarni tozalash
+            clean_text = str(text).replace("*", "").replace("#", "")[:350]
+            tts = gTTS(text=clean_text, lang="tr")
+            tts.save(audio_file)
 
-    # --- 2. QULFLANGAN EKRAN (PIN-KOD VA FAVQULODDA QULF) ---
+            audio_player.src = audio_file
+            audio_player.update()
+            audio_player.play()
+        except Exception as e:
+            status_text.value = f"Ovoz xatosi: {e}"
+            page.update()
+
+    # --- 2. QULFLANGAN EKRAN (PIN-KOD) ---
     pin_input = ft.TextField(
-        label="PIN-kodni kiriting (Boshlang'ich: 1234)",
+        label="PIN-kod (Boshlang'ich: 1234)",
         password=True,
         can_reveal_password=True,
         keyboard_type=ft.KeyboardType.NUMBER,
@@ -119,10 +119,8 @@ def main(page: ft.Page):
         )
         page.update()
 
-    # --- 3. ASOSIY JARVIS INTERFEYSI ---
-    status_text = ft.Text(
-        "Tizim tayyor. Buyruq bering!", size=14, color="#00e5ff"
-    )
+    # --- 3. ASOSIY INTERFEYS ELEMENTLARI ---
+    status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")
     file_badge = ft.Text("", size=12, color="#69f0ae")
     chat_box = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=8)
     user_input = ft.TextField(
@@ -166,9 +164,7 @@ def main(page: ft.Page):
         state["attached_file"] = f.path
         state["attached_name"] = f.name
         file_badge.value = f"Biriktirildi: {f.name}"
-        status_text.value = (
-            f"'{f.name}' yuklandi. Buyruq yozing (masalan: PDF qil, tahlil qil)."
-        )
+        status_text.value = f"'{f.name}' yuklandi. Buyruq yozing."
         page.update()
 
     file_picker = ft.FilePicker(on_result=process_file_result)
@@ -178,43 +174,40 @@ def main(page: ft.Page):
         lower_p = prompt.lower()
         ext = name.lower().split(".")[-1] if "." in name else ""
 
-        # Wordni PDF qilish
         if ext == "docx" and "pdf" in lower_p:
+            import docx
+            from fpdf import FPDF
             doc = docx.Document(path)
             pdf = FPDF()
             pdf.add_page()
             pdf.set_font("Arial", size=12)
             for p in doc.paragraphs:
-                clean_txt = p.text.encode("latin-1", "replace").decode(
-                    "latin-1"
-                )
+                clean_txt = p.text.encode("latin-1", "replace").decode("latin-1")
                 pdf.multi_cell(0, 8, clean_txt)
             out_path = path.replace(".docx", "_sevinch.pdf")
             pdf.output(out_path)
             return f"Word hujjat PDF formatiga o'tkazildi: {out_path}"
 
-        # Excel faylni o'qish va tahlil qilish
         if ext in ["xlsx", "xls"]:
+            import openpyxl
             wb = openpyxl.load_workbook(path, data_only=True)
             sheet = wb.active
-            rows_data = []
-            for row in list(sheet.iter_rows(values_only=True))[:15]:
-                rows_data.append(str(row))
+            rows_data = [str(row) for row in list(sheet.iter_rows(values_only=True))[:15]]
             return "Excel ma'lumotlari:\n" + "\n".join(rows_data)
 
-        # Word matnini o'qish
         if ext == "docx":
+            import docx
             doc = docx.Document(path)
             return "\n".join([p.text for p in doc.paragraphs[:25]])
 
-        # Rasmga ishlov berish (oq-qora, aylantirish)
         if ext in ["png", "jpg", "jpeg", "webp"]:
+            from PIL import Image, ImageOps
             img = Image.open(path)
             if "oq-qora" in lower_p or "qora" in lower_p:
                 out_img = ImageOps.grayscale(img)
                 out_path = path + "_bw.jpg"
                 out_img.save(out_path)
-                return f"Rasm oq-qora formatga o'tkazildi va saqlandi: {out_path}"
+                return f"Rasm oq-qora formatga o'tkazildi: {out_path}"
             if "aylantir" in lower_p:
                 out_img = img.rotate(90, expand=True)
                 out_path = path + "_rot.jpg"
@@ -230,16 +223,13 @@ def main(page: ft.Page):
         if not prompt:
             return
 
-        # Maxsus tezkor buyruq: Qulflash
         if "qulfla" in prompt.lower() or "blokla" in prompt.lower():
             user_input.value = ""
             lock_app()
             return
 
         if not state["api_key"]:
-            status_text.value = (
-                "Tepadagi Sozlamalar (⚙️) orqali Gemini API kalitini kiriting!"
-            )
+            status_text.value = "Tepadagi Sozlamalar orqali Gemini API kalitini kiriting!"
             page.update()
             return
 
@@ -256,18 +246,18 @@ def main(page: ft.Page):
                     prompt, state["attached_file"], state["attached_name"]
                 )
             except Exception as fe:
-                file_context = f"Fayl qayta ishlash natijasi: {fe}"
+                file_context = f"Fayl natijasi: {fe}"
             state["attached_file"] = None
             state["attached_name"] = ""
             file_badge.value = ""
 
-        # Oxirgi xotirani kontekst sifatida berish
         memory_context = "\n".join(
             [f"{m['role']}: {m['text']}" for m in state["history"][-6:]]
         )
         full_prompt = (
-            "Sen o'zbek tilida gapiradigan Jarvis darajasidagi aqlli sun'iy intellekt — Sevinchsan. "
-            "Foydalanuvchining g'oyalariga ishlov ber, hujjat va jadvallarda yordam ber. "
+            "Sening isming Sevinch. Sen o'zbek tilida gapiradigan Jarvis darajasidagi ovozli sun'iy intellektsan. "
+            "Sening javoblaring avtomatik ovozga aylantirib o'qiladi, shuning uchun hech qachon 'ovozim yo'q' yoki 'matnli versiyaman' dema. "
+            "Qisqa, aniq va tushunarli javob ber."
             f"\nOldingi suhbat xotirasi:\n{memory_context}\n"
             f"\nBiriktirilgan fayl natijasi:\n{file_context}\n"
             f"\nYangi buyruq: {prompt}"
@@ -289,7 +279,7 @@ def main(page: ft.Page):
             status_text.value = "Internet yoki API kalitda xatolik!"
         page.update()
 
-    # --- 6. SOZLAMALAR, QURILMALAR VA KAMERA OYNASI ---
+    # --- 6. SOZLAMALAR OYNASI ---
     def open_settings(e):
         api_field = ft.TextField(
             label="Gemini API kaliti",
@@ -297,3 +287,5 @@ def main(page: ft.Page):
             password=True,
             can_reveal_password=True,
         )
+        pin_field = ft.TextField(
+    

@@ -1,5 +1,6 @@
 import os
 import time
+import base64
 import flet as ft
 from google import genai
 from gtts import gTTS
@@ -35,17 +36,7 @@ def main(page: ft.Page):
     }
 
     temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
-    audio_player = None
-    try:
-        import flet_audio as fta
-        audio_player = fta.Audio(src="", autoplay=False)
-        page.overlay.append(audio_player)
-    except Exception:
-        try:
-            audio_player = ft.Audio(src="", autoplay=False)
-            page.overlay.append(audio_player)
-        except Exception:
-            pass
+    audio_holder = {"player": None}
 
     status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")
     chat_box = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=8)
@@ -57,24 +48,35 @@ def main(page: ft.Page):
     )
 
     def speak(text):
-        if not audio_player or not state["voice_on"] or not text:
+        if not state["voice_on"] or not text:
             return
         try:
             clean_text = str(text).replace("*", "").replace("#", "")[:350]
             audio_file = os.path.join(temp_dir, f"sevinch_{int(time.time() * 1000)}.mp3")
 
-            for f in os.listdir(temp_dir):
-                if f.startswith("sevinch_") and f.endswith(".mp3"):
-                    try:
-                        os.remove(os.path.join(temp_dir, f))
-                    except Exception:
-                        pass
-
             tts = gTTS(text=clean_text, lang="tr")
             tts.save(audio_file)
-            audio_player.src = audio_file
-            audio_player.update()
-            audio_player.play()
+
+            with open(audio_file, "rb") as f:
+                b64_audio = base64.b64encode(f.read()).decode("utf-8")
+
+            try:
+                os.remove(audio_file)
+            except Exception:
+                pass
+
+            if audio_holder["player"] in page.overlay:
+                page.overlay.remove(audio_holder["player"])
+
+            try:
+                import flet_audio as fta
+                player = fta.Audio(src_base64=b64_audio, autoplay=True)
+            except Exception:
+                player = ft.Audio(src_base64=b64_audio, autoplay=True)
+
+            audio_holder["player"] = player
+            page.overlay.append(player)
+            page.update()
         except Exception as e:
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()

@@ -1,7 +1,6 @@
 flet==0.25.2
-flet-audio
+flet-audio==0.1.0
 google-genai
-edge-tts
 gTTS
 pillow
 python-docx

@@ -1,4 +1,5 @@
 import os
+import time
 import flet as ft
 from google import genai
 from gtts import gTTS
@@ -12,6 +13,7 @@ def main(page: ft.Page):
     page.bgcolor = "#070b14"
     page.padding = 12
 
+    # --- 1. XOTIRA VA SOZLAMALAR ---
     def get_store(k, default=None):
         try:
             val = page.client_storage.get(k)
@@ -33,26 +35,45 @@ def main(page: ft.Page):
         "voice_on": True,
     }
 
+    # --- 2. OVOZ TIZIMI (Flet 1.0 va Android APK uchun) ---
+    temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
     audio_player = None
     try:
         import flet_audio as fta
-        audio_player = fta.Audio(src="", autoplay=False)
-        page.overlay.append(audio_player)
+        audio_player = fta.Audio(autoplay=False)
+        page.services.append(audio_player)
     except Exception:
-        pass
-
-    temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
-    audio_file = os.path.join(temp_dir, "sevinch_ovoz.mp3")
+        try:
+            audio_player = ft.Audio(autoplay=False)
+            page.overlay.append(audio_player)
+        except Exception:
+            pass
 
     status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")
     chat_box = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=8)
-    user_input = ft.TextField(hint_text="Savol yoki buyruq...", expand=True, border_color="#00e5ff")
+    user_input = ft.TextField(
+        hint_text="Savol yoki buyruq...",
+        expand=True,
+        border_color="#00e5ff",
+        on_submit=lambda e: send_message(e),
+    )
 
     def speak(text):
         if not audio_player or not state["voice_on"] or not text:
             return
         try:
             clean_text = str(text).replace("*", "").replace("#", "")[:350]
+            # Har safar yangi fayl nomi yaratiladi (Android kesh muammosini oldini olish uchun)
+            audio_file = os.path.join(temp_dir, f"sevinch_{int(time.time() * 1000)}.mp3")
+            
+            # Eski audio fayllarni tozalash
+            for f in os.listdir(temp_dir):
+                if f.startswith("sevinch_") and f.endswith(".mp3"):
+                    try:
+                        os.remove(os.path.join(temp_dir, f))
+                    except Exception:
+                        pass
+
             tts = gTTS(text=clean_text, lang="tr")
             tts.save(audio_file)
             audio_player.src = audio_file
@@ -62,6 +83,7 @@ def main(page: ft.Page):
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()
 
+    # --- 3. QULFLANGAN EKRAN (PIN-KOD) ---
     pin_input = ft.TextField(
         label="PIN-kod (1234)",
         password=True,
@@ -70,6 +92,7 @@ def main(page: ft.Page):
         text_align=ft.TextAlign.CENTER,
         border_color="#00e5ff",
         width=250,
+        on_submit=lambda e: unlock_app(e),
     )
     pin_error = ft.Text("", color="red", size=14)
 
@@ -98,6 +121,7 @@ def main(page: ft.Page):
         )
         page.update()
 
+    # --- 4. CHAT VA XOTIRA ---
     def render_history():
         chat_box.controls.clear()
         for item in state["history"][-30:]:
@@ -151,7 +175,10 @@ def main(page: ft.Page):
 
         try:
             client = genai.Client(api_key=state["api_key"])
-            response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=full_prompt)
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=full_prompt,
+            )
             javob = response.text
             state["history"].append({"role": "ai", "text": javob})
             set_store("chat_history", state["history"][-50:])
@@ -163,6 +190,7 @@ def main(page: ft.Page):
             status_text.value = "Internet yoki API kalitda xatolik!"
         page.update()
 
+    # --- 5. SOZLAMALAR ---
     def open_settings(e):
         api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True)
         pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER)
@@ -232,4 +260,5 @@ def safe_main(page: ft.Page):
         page.add(ft.Text(f"XATOLIK:\n{traceback.format_exc()}", color="red", size=12))
 
 
-ft.app(target=safe_main)
+if __name__ == "__main__":
+    ft.run(safe_main)

@@ -35,6 +35,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Fix Git timeout
+        run: |
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 0
+          git config --global http.lowSpeedTime 999999
+
       - name: Build APK
         run: flet build apk --project "SevinchAI" --include-packages flet_audio
 
@@ -43,3 +49,4 @@ jobs:
         with:
           name: SevinchAI-APK
           path: build/apk/*.apk
+          

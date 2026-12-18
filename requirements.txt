@@ -5,5 +5,5 @@ edge-tts
 gTTS
 pillow
 python-docx
-fpdf
+fpdf2
 openpyxl

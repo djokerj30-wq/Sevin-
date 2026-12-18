@@ -2,7 +2,3 @@ flet==0.25.2
 flet-audio==0.1.0
 google-genai
 gTTS
-pillow
-python-docx
-fpdf2
-openpyxl

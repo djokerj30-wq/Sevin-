@@ -300,4 +300,3 @@ def main(page: ft.Page):
                     icon_color="#00e5ff",
                     on_click=lambda _: file_picker.pick_files(),
                 ),
-            

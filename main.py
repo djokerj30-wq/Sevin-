@@ -278,13 +278,12 @@ def main(page: ft.Page):
         status_text.value = "Xotira o'chirildi!"
         page.update()
 
-    def send_message(e):
-        prompt = user_input.value.strip()
-        if not prompt and not state["attached_file"]:
-            return
-        if "qulfla" in prompt.lower():
-            user_input.value = ""
-            lock_app()
-            return
-        if not state["api_key"]:
+    def toggle_voice(e):
+        state["voice_on"] = not state["voice_on"]
+        e.control.icon = ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF
+        status_text.value = "Ovoz yoqildi" if state["voice_on"] else "Ovoz o'chirildi"
+        page.update()
+
+    def open_settings(e):
+        api_field = ft.TextField(
         

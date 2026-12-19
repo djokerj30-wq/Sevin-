@@ -283,6 +283,7 @@ def main(page: ft.Page):
         e.control.icon = ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF
         status_text.value = "Ovoz yoqildi" if state["voice_on"] else "Ovoz o'chirildi"
         page.update()
+        
     def open_settings(e):
         api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True, border_color="#00e5ff")
         new_pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER, border_color="#00e5ff")

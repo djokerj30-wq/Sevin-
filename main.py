@@ -61,7 +61,7 @@ def rasm_to_word(img_path, api_key):
     return out_path
 
 
-def main(page: ft.Page):
+async def main(page: ft.Page):
     page.title = "Sevinch AI - Jarvis"
     page.theme_mode = ft.ThemeMode.DARK
     page.bgcolor = "#070b14"
@@ -87,7 +87,6 @@ def main(page: ft.Page):
         "locked": True,
         "voice_on": True,
         "attached_file": None,
-        "file_action": "ai_attach",
     }
 
     temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
@@ -100,21 +99,18 @@ def main(page: ft.Page):
         hint_text="Savol yoki buyruq...",
         expand=True,
         border_color="#00e5ff",
-        on_submit=lambda e: send_message(e),
+        on_submit=lambda e: page.run_task(send_message, e),
     )
 
-    def speak(text):
+    async def speak(text):
         if not state["voice_on"] or not text:
             return
         try:
             clean_text = str(text).replace("*", "").replace("#", "")[:450]
             audio_file = os.path.join(temp_dir, f"sevinch_{int(time.time() * 1000)}.mp3")
 
-            async def _generate_uzbek_voice():
-                communicate = edge_tts.Communicate(clean_text, "uz-UZ-MadinaNeural")
-                await communicate.save(audio_file)
-
-            asyncio.run(_generate_uzbek_voice())
+            communicate = edge_tts.Communicate(clean_text, "uz-UZ-MadinaNeural")
+            await communicate.save(audio_file)
 
             with open(audio_file, "rb") as f:
                 b64_audio = base64.b64encode(f.read()).decode("utf-8")
@@ -140,41 +136,42 @@ def main(page: ft.Page):
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()
 
-    def on_file_picked(e: ft.FilePickerResultEvent):
-        if not e.files:
-            return
-        file_path = e.files[0].path
-        file_name = e.files[0].name
-        action = state["file_action"]
-
+    async def handle_file_pick(action_type, extensions):
         try:
-            if action == "pdf2word":
+            picker = ft.FilePicker()
+            files = await picker.pick_files(allow_multiple=False, allowed_extensions=extensions)
+            if not files:
+                return
+            file_path = files[0].path
+            file_name = files[0].name
+
+            if action_type == "pdf2word":
                 status_text.value = "PDF Wordga aylantirilmoqda..."
                 page.update()
-                out = pdf_to_word(file_path)
+                out = await asyncio.to_thread(pdf_to_word, file_path)
                 file_badge.value = f"Saqlandi: {out}"
                 status_text.value = "PDF muvaffaqiyatli Word bo'ldi!"
-                speak("Fayl Word formatiga o'tkazildi.")
+                await speak("Fayl Word formatiga o'tkazildi.")
 
-            elif action == "word2pdf":
+            elif action_type == "word2pdf":
                 status_text.value = "Word PDFga aylantirilmoqda..."
                 page.update()
-                out = word_to_pdf(file_path)
+                out = await asyncio.to_thread(word_to_pdf, file_path)
                 file_badge.value = f"Saqlandi: {out}"
                 status_text.value = "Word muvaffaqiyatli PDF bo'ldi!"
-                speak("Hujjat PDF formatiga o'tkazildi.")
+                await speak("Hujjat PDF formatiga o'tkazildi.")
 
-            elif action == "rasm2word":
+            elif action_type == "rasm2word":
                 if not state["api_key"]:
                     status_text.value = "Avval Sozlamalardan Gemini API kalitini kiriting!"
                     page.update()
                     return
                 status_text.value = "Rasmdagi matn o'qilmoqda..."
                 page.update()
-                out = rasm_to_word(file_path, state["api_key"])
+                out = await asyncio.to_thread(rasm_to_word, file_path, state["api_key"])
                 file_badge.value = f"Saqlandi: {out}"
                 status_text.value = "Rasmdan Word tayyorlandi!"
-                speak("Rasmdagi matn o'qilib, Word faylga saqlandi.")
+                await speak("Rasmdagi matn o'qilib, Word faylga saqlandi.")
 
             else:
                 state["attached_file"] = file_path
@@ -184,13 +181,6 @@ def main(page: ft.Page):
             status_text.value = f"Fayl xatosi: {err}"
         page.update()
 
-    file_picker = ft.FilePicker(on_result=on_file_picked)
-    page.overlay.append(file_picker)
-
-    def start_file_pick(action_type, extensions):
-        state["file_action"] = action_type
-        file_picker.pick_files(allow_multiple=False, allowed_extensions=extensions)
-
     plus_menu = ft.PopupMenuButton(
         icon=ft.Icons.ADD_CIRCLE_OUTLINE,
         icon_color="#00e5ff",
@@ -199,19 +189,19 @@ def main(page: ft.Page):
         items=[
             ft.PopupMenuItem(
                 content=ft.Text("AI ga fayl/rasm yuborish"),
-                on_click=lambda _: start_file_pick("ai_attach", ["jpg", "jpeg", "png", "pdf", "txt"]),
+                on_click=lambda _: page.run_task(handle_file_pick, "ai_attach", ["jpg", "jpeg", "png", "pdf", "txt"]),
             ),
             ft.PopupMenuItem(
                 content=ft.Text("PDF -> Word qilish"),
-                on_click=lambda _: start_file_pick("pdf2word", ["pdf"]),
+                on_click=lambda _: page.run_task(handle_file_pick, "pdf2word", ["pdf"]),
             ),
             ft.PopupMenuItem(
                 content=ft.Text("Word -> PDF qilish"),
-                on_click=lambda _: start_file_pick("word2pdf", ["docx"]),
+                on_click=lambda _: page.run_task(handle_file_pick, "word2pdf", ["docx"]),
             ),
             ft.PopupMenuItem(
                 content=ft.Text("Rasm -> Word qilish"),
-                on_click=lambda _: start_file_pick("rasm2word", ["jpg", "jpeg", "png"]),
+                on_click=lambda _: page.run_task(handle_file_pick, "rasm2word", ["jpg", "jpeg", "png"]),
             ),
         ],
     )
@@ -224,17 +214,17 @@ def main(page: ft.Page):
         text_align=ft.TextAlign.CENTER,
         border_color="#00e5ff",
         width=250,
-        on_submit=lambda e: unlock_app(e),
+        on_submit=lambda e: page.run_task(unlock_app, e),
     )
     pin_error = ft.Text("", color="red", size=14)
 
-    def unlock_app(e):
+    async def unlock_app(e=None):
         if pin_input.value.strip() == state["pin"]:
             state["locked"] = False
             pin_input.value = ""
             pin_error.value = ""
             show_main_ui()
-            speak("Xush kelibsiz! Tizim faollashtirildi.")
+            await speak("Xush kelibsiz! Tizim faollashtirildi.")
         else:
             pin_error.value = "Noto'g'ri PIN-kod!"
             page.update()
@@ -249,7 +239,7 @@ def main(page: ft.Page):
             ft.Text("SEVINCH AI — HIMOYA REJIMI", size=20, weight=ft.FontWeight.BOLD, color="#00e5ff"),
             pin_input,
             pin_error,
-            ft.Button("Qulfni ochish", on_click=unlock_app, bgcolor="#00e5ff", color="black"),
+            ft.Button("Qulfni ochish", on_click=lambda e: page.run_task(unlock_app, e), bgcolor="#00e5ff", color="black"),
         )
         page.update()
 
@@ -305,7 +295,7 @@ def main(page: ft.Page):
             if new_pin_field.value.strip():
                 state["pin"] = new_pin_field.value.strip()
                 set_store("app_pin", state["pin"])
-            page.close(dlg)
+            page.pop_dialog()
             status_text.value = "Sozlamalar saqlandi!"
             page.update()
 
@@ -313,13 +303,13 @@ def main(page: ft.Page):
             title=ft.Text("Sozlamalar", color="#00e5ff"),
             content=ft.Column([api_field, new_pin_field], tight=True, spacing=12),
             actions=[
-                ft.TextButton("Bekor qilish", on_click=lambda ev: page.close(dlg)),
+                ft.TextButton("Bekor qilish", on_click=lambda ev: page.pop_dialog()),
                 ft.Button("Saqlash", on_click=save_settings, bgcolor="#00e5ff", color="black"),
             ],
         )
-        page.open(dlg)
+        page.show_dialog(dlg)
 
-    def send_message(e):
+    async def send_message(e=None):
         prompt = user_input.value.strip()
         if not prompt and not state["attached_file"]:
             return
@@ -332,29 +322,33 @@ def main(page: ft.Page):
             page.update()
             return
 
-        display_prompt = prompt if prompt else f"Fayl: {os.path.basename(state['attached_file'])}"
+        attached_path = state["attached_file"]
+        display_prompt = prompt if prompt else f"Fayl: {os.path.basename(attached_path)}"
         state["history"].append({"role": "user", "text": display_prompt})
         render_history()
         user_input.value = ""
+        state["attached_file"] = None
+        file_badge.value = ""
         status_text.value = "Sevinch o'ylamoqda..."
         page.update()
 
-        try:
+        def _ask_gemini():
             client = genai.Client(api_key=state["api_key"])
             contents = []
-            if state["attached_file"]:
-                contents.append(client.files.upload(file=state["attached_file"]))
-                state["attached_file"] = None
-                file_badge.value = ""
+            if attached_path:
+                contents.append(client.files.upload(file=attached_path))
             contents.append(prompt if prompt else "Ushbu faylni tahlil qilib ber.")
             response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=contents)
-            reply = response.text or "Javob olinmadi."
+            return response.text or "Javob olinmadi."
+
+        try:
+            reply = await asyncio.to_thread(_ask_gemini)
             state["history"].append({"role": "model", "text": reply})
             set_store("chat_history", state["history"][-30:])
             render_history()
             status_text.value = "Tayyor!"
             page.update()
-            speak(reply)
+            await speak(reply)
         except Exception as err:
             status_text.value = f"Xatolik: {err}"
             page.update()
@@ -373,12 +367,13 @@ def main(page: ft.Page):
         input_row = ft.Row([
             plus_menu,
             user_input,
-            ft.IconButton(icon=ft.Icons.SEND, icon_color="#00e5ff", icon_size=28, on_click=send_message),
+            ft.IconButton(icon=ft.Icons.SEND, icon_color="#00e5ff", icon_size=28, on_click=lambda e: page.run_task(send_message, e)),
         ])
         render_history()
         page.add(header, status_text, file_badge, ft.Divider(color="#1e293b", height=1), chat_box, input_row)
         page.update()
 
     lock_app()
+
 
 ft.run(main)

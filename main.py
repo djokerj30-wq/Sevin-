@@ -152,7 +152,7 @@ def main(page: ft.Page):
                 status_text.value = "PDF Wordga aylantirilmoqda..."
                 page.update()
                 out = pdf_to_word(file_path)
-                file_badge.value = f"✅ Saqlandi: {out}"
+                file_badge.value = f"Saqlandi: {out}"
                 status_text.value = "PDF muvaffaqiyatli Word bo'ldi!"
                 speak("Fayl Word formatiga o'tkazildi.")
 
@@ -160,7 +160,7 @@ def main(page: ft.Page):
                 status_text.value = "Word PDFga aylantirilmoqda..."
                 page.update()
                 out = word_to_pdf(file_path)
-                file_badge.value = f"✅ Saqlandi: {out}"
+                file_badge.value = f"Saqlandi: {out}"
                 status_text.value = "Word muvaffaqiyatli PDF bo'ldi!"
                 speak("Hujjat PDF formatiga o'tkazildi.")
 
@@ -172,13 +172,13 @@ def main(page: ft.Page):
                 status_text.value = "Rasmdagi matn o'qilmoqda..."
                 page.update()
                 out = rasm_to_word(file_path, state["api_key"])
-                file_badge.value = f"✅ Saqlandi: {out}"
+                file_badge.value = f"Saqlandi: {out}"
                 status_text.value = "Rasmdan Word tayyorlandi!"
                 speak("Rasmdagi matn o'qilib, Word faylga saqlandi.")
 
             else:
                 state["attached_file"] = file_path
-                file_badge.value = f"📎 Biriktirildi: {file_name}"
+                file_badge.value = f"Biriktirildi: {file_name}"
                 status_text.value = "Fayl tayyor. Endi savol yozing!"
         except Exception as err:
             status_text.value = f"Fayl xatosi: {err}"
@@ -198,19 +198,19 @@ def main(page: ft.Page):
         tooltip="Fayl yuklash va aylantirish",
         items=[
             ft.PopupMenuItem(
-                text="📎 AI ga fayl/rasm yuborish",
+                text="AI ga fayl/rasm yuborish",
                 on_click=lambda _: start_file_pick("ai_attach", ["jpg", "jpeg", "png", "pdf", "txt"]),
             ),
             ft.PopupMenuItem(
-                text="📄 PDF -> Word qilish",
+                text="PDF -> Word qilish",
                 on_click=lambda _: start_file_pick("pdf2word", ["pdf"]),
             ),
             ft.PopupMenuItem(
-                text="📑 Word -> PDF qilish",
+                text="Word -> PDF qilish",
                 on_click=lambda _: start_file_pick("word2pdf", ["docx"]),
             ),
             ft.PopupMenuItem(
-                text="🖼️ Rasm -> Word qilish",
+                text="Rasm -> Word qilish",
                 on_click=lambda _: start_file_pick("rasm2word", ["jpg", "jpeg", "png"]),
             ),
         ],
@@ -286,4 +286,3 @@ def main(page: ft.Page):
 
     def open_settings(e):
         api_field = ft.TextField(
-        

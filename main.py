@@ -283,6 +283,90 @@ def main(page: ft.Page):
         e.control.icon = ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF
         status_text.value = "Ovoz yoqildi" if state["voice_on"] else "Ovoz o'chirildi"
         page.update()
-
     def open_settings(e):
-    
+        api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True, border_color="#00e5ff")
+        new_pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER, border_color="#00e5ff")
+
+        def save_settings(ev):
+            state["api_key"] = api_field.value.strip()
+            set_store("gemini_api_key", state["api_key"])
+            if new_pin_field.value.strip():
+                state["pin"] = new_pin_field.value.strip()
+                set_store("app_pin", state["pin"])
+            page.close(dlg)
+            status_text.value = "Sozlamalar saqlandi!"
+            page.update()
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Sozlamalar", color="#00e5ff"),
+            content=ft.Column([api_field, new_pin_field], tight=True, spacing=12),
+            actions=[
+                ft.TextButton("Bekor qilish", on_click=lambda ev: page.close(dlg)),
+                ft.ElevatedButton("Saqlash", on_click=save_settings, bgcolor="#00e5ff", color="black"),
+            ],
+        )
+        page.open(dlg)
+
+    def send_message(e):
+        prompt = user_input.value.strip()
+        if not prompt and not state["attached_file"]:
+            return
+        if "qulfla" in prompt.lower():
+            user_input.value = ""
+            lock_app()
+            return
+        if not state["api_key"]:
+            status_text.value = "Avval Sozlamalardan Gemini API kalitini kiriting!"
+            page.update()
+            return
+
+        display_prompt = prompt if prompt else f"Fayl: {os.path.basename(state['attached_file'])}"
+        state["history"].append({"role": "user", "text": display_prompt})
+        render_history()
+        user_input.value = ""
+        status_text.value = "Sevinch o'ylamoqda..."
+        page.update()
+
+        try:
+            client = genai.Client(api_key=state["api_key"])
+            contents = []
+            if state["attached_file"]:
+                contents.append(client.files.upload(file=state["attached_file"]))
+                state["attached_file"] = None
+                file_badge.value = ""
+            contents.append(prompt if prompt else "Ushbu faylni tahlil qilib ber.")
+            response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=contents)
+            reply = response.text or "Javob olinmadi."
+            state["history"].append({"role": "model", "text": reply})
+            set_store("chat_history", state["history"][-30:])
+            render_history()
+            status_text.value = "Tayyor!"
+            page.update()
+            speak(reply)
+        except Exception as err:
+            status_text.value = f"Xatolik: {err}"
+            page.update()
+
+    def show_main_ui():
+        page.controls.clear()
+        page.vertical_alignment = ft.MainAxisAlignment.START
+        page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
+        header = ft.Row([
+            ft.Text("SEVINCH AI", size=20, weight=ft.FontWeight.BOLD, color="#00e5ff", expand=True),
+            ft.IconButton(icon=ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF, icon_color="#00e5ff", on_click=toggle_voice),
+            ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, icon_color="#ff5252", on_click=clear_memory),
+            ft.IconButton(icon=ft.Icons.SETTINGS, icon_color="#00e5ff", on_click=open_settings),
+            ft.IconButton(icon=ft.Icons.LOCK_OUTLINE, icon_color="#ffd740", on_click=lock_app),
+        ])
+        input_row = ft.Row([
+            plus_menu,
+            user_input,
+            ft.IconButton(icon=ft.Icons.SEND, icon_color="#00e5ff", icon_size=28, on_click=send_message),
+        ])
+        render_history()
+        page.add(header, status_text, file_badge, ft.Divider(color="#1e293b", height=1), chat_box, input_row)
+        page.update()
+
+    lock_app()
+
+ft.run(main)

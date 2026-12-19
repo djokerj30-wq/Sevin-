@@ -1,9 +1,10 @@
-import os
+    import os
 import time
 import base64
+import asyncio
+import edge_tts
 import flet as ft
 from google import genai
-from gtts import gTTS
 from pdf2docx import Converter
 from docx import Document
 from fpdf import FPDF
@@ -12,7 +13,6 @@ DEFAULT_PIN = "1234"
 
 
 def get_output_dir():
-    """Tayyor fayllar saqlanadigan eng qulay papkani topadi (Android Download yoki Temp)"""
     android_dl = "/storage/emulated/0/Download"
     if os.path.exists(android_dl) and os.access(android_dl, os.W_OK):
         return android_dl
@@ -107,11 +107,14 @@ def main(page: ft.Page):
         if not state["voice_on"] or not text:
             return
         try:
-            clean_text = str(text).replace("*", "").replace("#", "")[:350]
+            clean_text = str(text).replace("*", "").replace("#", "")[:450]
             audio_file = os.path.join(temp_dir, f"sevinch_{int(time.time() * 1000)}.mp3")
 
-            tts = gTTS(text=clean_text, lang="tr")
-            tts.save(audio_file)
+            async def _generate_uzbek_voice():
+                communicate = edge_tts.Communicate(clean_text, "uz-UZ-MadinaNeural")
+                await communicate.save(audio_file)
+
+            asyncio.run(_generate_uzbek_voice())
 
             with open(audio_file, "rb") as f:
                 b64_audio = base64.b64encode(f.read()).decode("utf-8")
@@ -137,7 +140,6 @@ def main(page: ft.Page):
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()
 
-    # --- "+" MENYU VA FAYLLAR BILAN ISHLASH ---
     def on_file_picked(e: ft.FilePickerResultEvent):
         if not e.files:
             return
@@ -285,4 +287,4 @@ def main(page: ft.Page):
             lock_app()
             return
         if not state["api_key"]:
-        
+    

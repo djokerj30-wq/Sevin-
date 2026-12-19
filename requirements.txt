@@ -1,5 +1,7 @@
 flet
+flet-audio
 google-genai
+edge-tts
 pdf2docx
 python-docx
 fpdf2

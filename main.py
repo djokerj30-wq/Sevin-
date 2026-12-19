@@ -198,19 +198,19 @@ def main(page: ft.Page):
         tooltip="Fayl yuklash va aylantirish",
         items=[
             ft.PopupMenuItem(
-                text="AI ga fayl/rasm yuborish",
+                content=ft.Text("AI ga fayl/rasm yuborish"),
                 on_click=lambda _: start_file_pick("ai_attach", ["jpg", "jpeg", "png", "pdf", "txt"]),
             ),
             ft.PopupMenuItem(
-                text="PDF -> Word qilish",
+                content=ft.Text("PDF -> Word qilish"),
                 on_click=lambda _: start_file_pick("pdf2word", ["pdf"]),
             ),
             ft.PopupMenuItem(
-                text="Word -> PDF qilish",
+                content=ft.Text("Word -> PDF qilish"),
                 on_click=lambda _: start_file_pick("word2pdf", ["docx"]),
             ),
             ft.PopupMenuItem(
-                text="Rasm -> Word qilish",
+                content=ft.Text("Rasm -> Word qilish"),
                 on_click=lambda _: start_file_pick("rasm2word", ["jpg", "jpeg", "png"]),
             ),
         ],
@@ -249,7 +249,7 @@ def main(page: ft.Page):
             ft.Text("SEVINCH AI — HIMOYA REJIMI", size=20, weight=ft.FontWeight.BOLD, color="#00e5ff"),
             pin_input,
             pin_error,
-            ft.ElevatedButton("Qulfni ochish", on_click=unlock_app, bgcolor="#00e5ff", color="black"),
+            ft.Button("Qulfni ochish", on_click=unlock_app, bgcolor="#00e5ff", color="black"),
         )
         page.update()
 
@@ -283,10 +283,21 @@ def main(page: ft.Page):
         e.control.icon = ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF
         status_text.value = "Ovoz yoqildi" if state["voice_on"] else "Ovoz o'chirildi"
         page.update()
-        
+
     def open_settings(e):
-        api_field = ft.TextField(label="Gemini API kaliti", value=state["api_key"], password=True, can_reveal_password=True, border_color="#00e5ff")
-        new_pin_field = ft.TextField(label="Yangi PIN-kod", value=state["pin"], keyboard_type=ft.KeyboardType.NUMBER, border_color="#00e5ff")
+        api_field = ft.TextField(
+            label="Gemini API kaliti",
+            value=state["api_key"],
+            password=True,
+            can_reveal_password=True,
+            border_color="#00e5ff",
+        )
+        new_pin_field = ft.TextField(
+            label="Yangi PIN-kod",
+            value=state["pin"],
+            keyboard_type=ft.KeyboardType.NUMBER,
+            border_color="#00e5ff",
+        )
 
         def save_settings(ev):
             state["api_key"] = api_field.value.strip()
@@ -303,7 +314,7 @@ def main(page: ft.Page):
             content=ft.Column([api_field, new_pin_field], tight=True, spacing=12),
             actions=[
                 ft.TextButton("Bekor qilish", on_click=lambda ev: page.close(dlg)),
-                ft.ElevatedButton("Saqlash", on_click=save_settings, bgcolor="#00e5ff", color="black"),
+                ft.Button("Saqlash", on_click=save_settings, bgcolor="#00e5ff", color="black"),
             ],
         )
         page.open(dlg)

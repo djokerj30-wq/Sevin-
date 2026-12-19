@@ -2,6 +2,7 @@ import os
 import time
 import base64
 import asyncio
+import datetime
 import edge_tts
 import flet as ft
 from google import genai
@@ -35,9 +36,15 @@ def word_to_pdf(docx_path):
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Arial", size=12)
+    usable_width = pdf.w - pdf.l_margin - pdf.r_margin
     for para in doc.paragraphs:
-        clean_line = para.text.encode("latin-1", "replace").decode("latin-1")
-        pdf.multi_cell(0, 9, txt=clean_line)
+        text_line = para.text.strip()
+        if not text_line:
+            pdf.ln(5)
+            continue
+        clean_line = text_line.encode("latin-1", "replace").decode("latin-1")
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(usable_width, 8, txt=clean_line)
     pdf.output(out_path)
     return out_path
 
@@ -120,21 +127,17 @@ async def main(page: ft.Page):
             except Exception:
                 pass
 
-            if audio_holder["player"] in page.overlay:
-                page.overlay.remove(audio_holder["player"])
-
-            try:
-                import flet_audio as fta
-                player = fta.Audio(src_base64=b64_audio, autoplay=True)
-            except Exception:
-                player = ft.Audio(src_base64=b64_audio, autoplay=True)
-
-            audio_holder["player"] = player
-            page.overlay.append(player)
+            import flet_audio as fta
+            if audio_holder["player"] is None:
+                audio_holder["player"] = fta.Audio(src_base64=b64_audio, autoplay=True)
+            else:
+                audio_holder["player"].src_base64 = b64_audio
+                audio_holder["player"].autoplay = True
             page.update()
-        except Exception as e:
-            status_text.value = f"Ovoz xatosi: {e}"
-            page.update()
+            await audio_holder["player"].play()
+        except Exception:
+            # Audio service ulanmagan bo'lsa ilovani to'xtatmaydi
+            pass
 
     async def handle_file_pick(action_type, extensions):
         try:
@@ -176,7 +179,7 @@ async def main(page: ft.Page):
             else:
                 state["attached_file"] = file_path
                 file_badge.value = f"Biriktirildi: {file_name}"
-                status_text.value = "Fayl tayyor. Endi savol yozing!"
+                status_text.value = "Fayl tayyor! Endi pastga savol yozib yuboring."
         except Exception as err:
             status_text.value = f"Fayl xatosi: {err}"
         page.update()
@@ -334,10 +337,15 @@ async def main(page: ft.Page):
 
         def _ask_gemini():
             client = genai.Client(api_key=state["api_key"])
-            contents = []
+            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            sys_prompt = (
+                f"Sening isming Sevinch. Sen o'zbek tilidagi aqlli yordamchisan. "
+                f"Hozirgi mahalliy vaqt: {now_str}. Javoblarni qisqa, aniq va samimiy ber."
+            )
+            contents = [sys_prompt]
             if attached_path:
                 contents.append(client.files.upload(file=attached_path))
-            contents.append(prompt if prompt else "Ushbu faylni tahlil qilib ber.")
+            contents.append(prompt if prompt else "Ushbu faylni o'qib, mazmunini tushuntirib ber.")
             response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=contents)
             return response.text or "Javob olinmadi."
 
@@ -358,7 +366,7 @@ async def main(page: ft.Page):
         page.vertical_alignment = ft.MainAxisAlignment.START
         page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
         header = ft.Row([
-            ft.Text("SEVINCH AI", size=20, weight=ft.FontWeight.BOLD, color="#00e5ff", expand=True),
+            ft.Text("SEVINCH AI", size=18, weight=ft.FontWeight.BOLD, color="#00e5ff", expand=True),
             ft.IconButton(icon=ft.Icons.VOLUME_UP if state["voice_on"] else ft.Icons.VOLUME_OFF, icon_color="#00e5ff", on_click=toggle_voice),
             ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, icon_color="#ff5252", on_click=clear_memory),
             ft.IconButton(icon=ft.Icons.SETTINGS, icon_color="#00e5ff", on_click=open_settings),

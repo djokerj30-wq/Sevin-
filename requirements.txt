@@ -1,5 +1,6 @@
 flet
 flet-audio
+flet-audio-recorder
 google-genai
 edge-tts
 pdf2docx

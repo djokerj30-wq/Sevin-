@@ -20,6 +20,11 @@ from pdf2docx import Converter
 from docx import Document
 from fpdf import FPDF
 
+try:
+    from pypdf import PdfReader
+except Exception:
+    PdfReader = None
+
 
 def get_output_dir():
     android_dl = "/storage/emulated/0/Download"
@@ -57,6 +62,65 @@ def build_clean_docx(text_content, out_path):
         zf.writestr("_rels/.rels", rels_xml)
         zf.writestr("word/document.xml", document_xml)
     return out_path
+
+
+def extract_text_locally(file_path):
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext == ".txt":
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    elif ext == ".docx":
+        doc = Document(file_path)
+        return "\n".join([p.text for p in doc.paragraphs if p.text.strip()]).strip()
+    elif ext == ".pdf":
+        if PdfReader is None:
+            return "PDF o'qish moduli (pypdf) o'rnatilmagan."
+        reader = PdfReader(file_path)
+        pages_txt = []
+        for p in reader.pages[:15]:
+            t = p.extract_text()
+            if t:
+                pages_txt.append(t)
+        return "\n".join(pages_txt).strip()
+    return ""
+
+
+def inspect_apk_safety(apk_path):
+    dangerous_perms = {
+        b"READ_SMS": "SMS xabarlarni yashirin o'qish (bank kodlarini o'g'irlash xavfi)",
+        b"RECEIVE_SMS": "Kelgan SMS xabarlarni tutib olish",
+        b"SEND_SMS": "Sizning nomingizdan pullik SMS yuborish",
+        b"BIND_ACCESSIBILITY_SERVICE": "Telefon ekranini to'liq boshqarish va parollarni kuzatish (eng xavfli ruxsat!)",
+        b"SYSTEM_ALERT_WINDOW": "Boshqa ilovalar ustidan soxta oyna chiqarish",
+        b"READ_CONTACTS": "Kontaktlar ro'yxatini ko'chirib olish",
+        b"RECORD_AUDIO": "Mikrofon orqali yashirin ovoz yozish",
+        b"CAMERA": "Kameradan yashirin foydalanish",
+        b"READ_CALL_LOG": "Qo'ng'iroqlar tarixini o'qish",
+        b"REQUEST_INSTALL_PACKAGES": "Boshqa noma'lum ilovalarni yashirin o'rnatish",
+    }
+    try:
+        if not zipfile.is_zipfile(apk_path):
+            return True, "DIQQAT, XAVF! Bu fayl haqiqiy APK emas yoki buzilgan. Uni o'rnatmang!"
+        with zipfile.ZipFile(apk_path, "r") as zf:
+            names = zf.namelist()
+            if "AndroidManifest.xml" not in names:
+                return True, "DIQQAT, XAVF! Ilova tuzilmasi shubhali (Manifest topilmadi). O'rnatish tavsiya etilmaydi!"
+            manifest_bytes = zf.read("AndroidManifest.xml")
+            found = []
+            for key, desc in dangerous_perms.items():
+                if key in manifest_bytes:
+                    found.append(desc)
+
+            if len(found) >= 3 or b"BIND_ACCESSIBILITY_SERVICE" in manifest_bytes or b"READ_SMS" in manifest_bytes:
+                reasons = "; ".join(found[:4])
+                return True, f"DIQQAT, BU ILOVA XAVFLI! Unda quyidagi xavfli ruxsatlar aniqlandi: {reasons}. Ushbu ilovani o'rnatmaslikni maslahat beraman!"
+            elif found:
+                reasons = "; ".join(found)
+                return False, f"Tekshiruv yakunlandi. Ilova o'rtacha ruxsatlar so'rayapti: {reasons}. Faqat ishonchli manbadan olgan bo'lsangiz o'rnating."
+            else:
+                return False, "Ilova tekshirildi: unda o'ta xavfli yashirin ruxsatlar topilmadi."
+    except Exception as err:
+        return True, f"APK faylni tekshirishda xatolik yuz berdi ({err}). Ehtiyot bo'ling!"
 
 
 def pdf_to_word(pdf_path):
@@ -100,26 +164,6 @@ def rasm_to_word(img_path, api_key):
         ],
     )
     return build_clean_docx(response.text or "", out_path)
-
-
-def extract_text_locally(file_path):
-    ext = os.path.splitext(file_path)[1].lower()
-    if ext == ".txt":
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            return f.read()
-    elif ext == ".docx":
-        doc = Document(file_path)
-        return "\n".join([p.text for p in doc.paragraphs if p.text.strip()])
-    elif ext == ".pdf":
-        import pypdf
-        reader = pypdf.PdfReader(file_path)
-        pages_text = []
-        for p in reader.pages:
-            t = p.extract_text()
-            if t:
-                pages_text.append(t)
-        return "\n".join(pages_text)
-    return ""
 
 
 def check_security_threat(text):
@@ -247,12 +291,29 @@ async def main(page: ft.Page):
         "last_reply": "",
         "recording": False,
         "rec_path": "",
+        "is_speaking": False,
     }
 
     temp_dir = os.environ.get("FLET_APP_STORAGE_TEMP", ".")
     audio_player = fta.Audio(autoplay=False)
     recorder = far.AudioRecorder()
     page.services.extend([audio_player, recorder])
+
+    avatar_img = ft.Image(
+        src="sevinch_jim.png",
+        width=96,
+        height=96,
+        fit=ft.BoxFit.COVER,
+        border_radius=48,
+    )
+    avatar_ring = ft.Container(
+        content=avatar_img,
+        width=102,
+        height=102,
+        border_radius=51,
+        border=ft.Border.all(2, "#00e5ff"),
+        alignment=ft.alignment.center,
+    )
 
     status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")
     alert_banner = ft.Container(visible=False, bgcolor="#7f1d1d", padding=10, border_radius=8)
@@ -263,6 +324,24 @@ async def main(page: ft.Page):
         expand=True,
         border_color="#00e5ff",
     )
+
+    async def animate_avatar():
+        toggle = False
+        while state["is_speaking"]:
+            toggle = not toggle
+            avatar_img.src = "sevinch_gap.png" if toggle else "sevinch_jim.png"
+            avatar_ring.border = ft.Border.all(3, "#69f0ae" if toggle else "#00e5ff")
+            page.update()
+            await asyncio.sleep(0.18)
+        avatar_img.src = "sevinch_jim.png"
+        avatar_ring.border = ft.Border.all(2, "#00e5ff")
+        page.update()
+
+    def on_audio_state_change(e):
+        if str(getattr(e, "data", "")).lower() in ["completed", "stopped", "paused"]:
+            state["is_speaking"] = False
+
+    audio_player.on_state_changed = on_audio_state_change
 
     def show_alert(msg):
         alert_banner.content = ft.Row(
@@ -294,14 +373,22 @@ async def main(page: ft.Page):
 
             audio_player.src = audio_file
             audio_player.autoplay = True
+            state["is_speaking"] = True
+            page.run_task(animate_avatar)
             page.update()
             await asyncio.sleep(0.2)
             audio_player.play()
+
+            est_duration = max(1.5, len(clean_text) * 0.065)
+            await asyncio.sleep(est_duration)
+            state["is_speaking"] = False
         except Exception as e:
+            state["is_speaking"] = False
             status_text.value = f"Ovoz xatosi: {e}"
             page.update()
 
     async def stop_audio():
+        state["is_speaking"] = False
         try:
             audio_player.pause()
         except Exception:
@@ -432,7 +519,37 @@ async def main(page: ft.Page):
             file_path = files[0].path
             file_name = files[0].name
 
-            if action_type == "pdf2word":
+            if action_type == "apk_check":
+                status_text.value = "APK xavfsizligi tekshirilmoqda..."
+                page.update()
+                is_danger, apk_msg = await asyncio.to_thread(inspect_apk_safety, file_path)
+                if is_danger:
+                    show_alert(apk_msg)
+                state["history"].append({"role": "user", "text": f"APK tekshiruvi: {file_name}"})
+                state["history"].append({"role": "model", "text": apk_msg})
+                set_store("chat_history", state["history"][-30:])
+                render_history()
+                status_text.value = "Tekshiruv tugadi!"
+                page.update()
+                await speak(apk_msg)
+
+            elif action_type == "read_local":
+                status_text.value = "Fayl matni o'qilmoqda..."
+                page.update()
+                extracted = await asyncio.to_thread(extract_text_locally, file_path)
+                if not extracted:
+                    extracted = "Fayldan matn topilmadi yoki fayl bo'sh."
+                preview = extracted[:1500]
+                reply_txt = f"Fayl mazmuni ({file_name}):\n\n{preview}"
+                state["history"].append({"role": "user", "text": f"Faylni o'qi: {file_name}"})
+                state["history"].append({"role": "model", "text": reply_txt})
+                set_store("chat_history", state["history"][-30:])
+                render_history()
+                status_text.value = "Fayl o'qildi!"
+                page.update()
+                await speak(extracted[:400])
+
+            elif action_type == "pdf2word":
                 status_text.value = "PDF Wordga aylantirilmoqda..."
                 page.update()
                 out = await asyncio.to_thread(pdf_to_word, file_path)
@@ -466,27 +583,11 @@ async def main(page: ft.Page):
                 page.update()
                 await speak("Rasmdagi matn o'qilib, Word faylga saqlandi.")
 
-            elif action_type == "read_local":
-                status_text.value = "Fayl o'qilmoqda..."
-                page.update()
-                extracted = await asyncio.to_thread(extract_text_locally, file_path)
-                if not extracted.strip():
-                    extracted = "(Fayldan matn ajratib bo'lmadi yoki skanerlangan rasm/PDF)"
-                preview = extracted[:3000]
-                if len(extracted) > 3000:
-                    preview += "\n\n... (matnning davomi qisqartirildi)"
-                state["history"].append({"role": "user", "text": f"Faylni o'qi: {file_name}"})
-                state["history"].append({"role": "model", "text": preview})
-                set_store("chat_history", state["history"][-30:])
-                render_history()
-                status_text.value = f"O'qildi: {file_name}"
-                page.update()
-                await speak(extracted[:450])
-
             else:
                 state["attached_file"] = file_path
                 file_badge.value = f"Biriktirildi: {file_name}"
-                if file_name.lower().endswith((".png", ".jpg", ".jpeg")):
+                ext = os.path.splitext(file_path)[1].lower()
+                if ext in [".jpg", ".jpeg", ".png"]:
                     chat_box.controls.append(build_image_card(file_path, f"Yuklangan rasm: {file_name}"))
                 status_text.value = "Fayl tayyor. Endi savol yozing!"
                 page.update()
@@ -498,11 +599,15 @@ async def main(page: ft.Page):
         icon=ft.Icons.ADD_CIRCLE_OUTLINE,
         icon_color="#00e5ff",
         icon_size=28,
-        tooltip="Fayl yuklash va aylantirish",
+        tooltip="Fayl yuklash va tekshirish",
         items=[
             ft.PopupMenuItem(
                 content=ft.Text("AI ga fayl/rasm yuborish"),
                 on_click=lambda _: page.run_task(handle_file_action, "ai_attach", ["jpg", "jpeg", "png", "pdf", "txt", "docx"]),
+            ),
+            ft.PopupMenuItem(
+                content=ft.Text("APK xavfsizligini tekshirish"),
+                on_click=lambda _: page.run_task(handle_file_action, "apk_check", ["apk"]),
             ),
             ft.PopupMenuItem(
                 content=ft.Text("Faylni o'qish (PDF/Word/TXT)"),
@@ -675,6 +780,24 @@ async def main(page: ft.Page):
             page.update()
             return
 
+        if state["attached_file"] and any(w in p_low for w in ["o'qi", "oqi", "matnini chiqar"]):
+            fpath = state["attached_file"]
+            ext = os.path.splitext(fpath)[1].lower()
+            if ext in [".txt", ".docx", ".pdf"]:
+                user_input.value = ""
+                state["attached_file"] = None
+                file_badge.value = ""
+                extracted = await asyncio.to_thread(extract_text_locally, fpath)
+                reply_txt = extracted[:2000] if extracted else "Fayldan matn topilmadi."
+                state["history"].append({"role": "user", "text": prompt})
+                state["history"].append({"role": "model", "text": reply_txt})
+                set_store("chat_history", state["history"][-30:])
+                render_history()
+                status_text.value = "Fayl o'qildi!"
+                page.update()
+                await speak(reply_txt[:400])
+                return
+
         is_threat, threat_msg = check_security_threat(prompt)
         if is_threat:
             show_alert(threat_msg)
@@ -741,25 +864,6 @@ async def main(page: ft.Page):
                 status_text.value = err_txt
                 page.update()
             return
-
-        if state["attached_file"] and any(w in p_low for w in ["o'qi", "oqi", "matnini chiqar", "ichida nima bor"]):
-            fpath = state["attached_file"]
-            if fpath.lower().endswith((".txt", ".docx", ".pdf")):
-                user_input.value = ""
-                state["attached_file"] = None
-                file_badge.value = ""
-                status_text.value = "Fayl o'qilmoqda..."
-                page.update()
-                extracted = await asyncio.to_thread(extract_text_locally, fpath)
-                if extracted.strip():
-                    state["history"].append({"role": "user", "text": f"{prompt} ({os.path.basename(fpath)})"})
-                    state["history"].append({"role": "model", "text": extracted[:3000]})
-                    set_store("chat_history", state["history"][-30:])
-                    render_history()
-                    status_text.value = "Fayl o'qildi!"
-                    page.update()
-                    await speak(extracted[:450])
-                    return
 
         if not state["api_key"]:
             status_text.value = "Avval Sozlamalardan Gemini API kalitini kiriting!"
@@ -853,6 +957,11 @@ async def main(page: ft.Page):
         ]
     )
 
+    avatar_section = ft.Row(
+        [avatar_ring],
+        alignment=ft.MainAxisAlignment.CENTER,
+    )
+
     input_row = ft.Row(
         [
             plus_menu,
@@ -868,7 +977,7 @@ async def main(page: ft.Page):
     )
 
     render_history()
-    page.add(header, alert_banner, status_text, file_badge, ft.Divider(color="#1e293b", height=1), chat_box, input_row)
+    page.add(header, avatar_section, alert_banner, status_text, file_badge, ft.Divider(color="#1e293b", height=1), chat_box, input_row)
     page.update()
 
     has_w, w_msg = await asyncio.to_thread(fetch_weather_alerts)
@@ -880,4 +989,4 @@ async def main(page: ft.Page):
         page.update()
 
 
-ft.run(main)
+ft.run(main, assets_dir="assets")

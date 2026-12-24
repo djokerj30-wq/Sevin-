@@ -312,7 +312,7 @@ async def main(page: ft.Page):
         height=102,
         border_radius=51,
         border=ft.Border.all(2, "#00e5ff"),
-        alignment=ft.alignment.center,
+        alignment=ft.Alignment(0, 0),
     )
 
     status_text = ft.Text("Tizim tayyor. Buyruq bering!", size=13, color="#00e5ff")

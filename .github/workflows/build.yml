@@ -32,7 +32,6 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.9'
           channel: 'stable'
 
       - name: Install dependencies
@@ -53,6 +52,7 @@ jobs:
         run: >
           flet build apk
           --project "SevinchAI"
+          --split-per-abi
           --android-permissions android.permission.RECORD_AUDIO=True android.permission.INTERNET=True
 
       - name: Upload APK
